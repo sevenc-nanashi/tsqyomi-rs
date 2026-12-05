@@ -61,6 +61,7 @@ pub enum TsqyomiTokenizerError {
 
 pub struct TsqyomiTokenizer {
     segmenter: Segmenter,
+    connection_cost_scale: Option<f64>,
     userdic_reading_protection: bool,
     model: Arc<Tsqyomi>,
 }
@@ -68,8 +69,22 @@ pub struct TsqyomiTokenizer {
 impl TsqyomiTokenizer {
     /// 呼び出し元が読み込んだモデルを使う。`Arc::clone` で複数のトークナイザー間で共有できる。
     pub fn new(segmenter: Segmenter, model: Arc<Tsqyomi>) -> Self {
+        let costs = segmenter.dictionary.connection_cost_matrix.costs();
+        // shortcut: evenly sample the table to bound startup work; revisit if samples miss relevant costs.
+        let mut sample: Vec<_> = costs
+            .iter()
+            .step_by(costs.len().div_ceil(4096).max(1))
+            .map(|cost| cost.get())
+            .collect();
+        sample.sort_unstable();
+        let connection_cost_scale = sample.len().checked_sub(1).and_then(|last| {
+            let iqr = f64::from(sample[last * 3 / 4]) - f64::from(sample[last / 4]);
+            // Convert the IQR to a robust estimate in standard-deviation units.
+            (iqr > 0.0).then_some(iqr / 1.349)
+        });
         Self {
             segmenter,
+            connection_cost_scale,
             userdic_reading_protection: false,
             model,
         }
