@@ -516,7 +516,8 @@ impl Tsqyomi {
             )?;
         // The public symbolic shape has been checked; infer the shape of this window.
         model.set_output_fact(0, InferenceFact::dt(DatumType::F32))?;
-        let plan = model.into_typed()?.into_optimized()?.into_runnable()?;
+        // Graph optimization costs more than it saves when input shapes vary.
+        let plan = model.into_typed()?.into_runnable()?;
         // A document may use many shapes; don't retain a runnable graph for every one.
         if plans.len() >= 8 {
             plans.clear();
