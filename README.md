@@ -3,6 +3,10 @@
 Port of [tsqyomi](https://github.com/tsukumijima/pyopenjtalk-plus/tree/674ba8fb7e27e9eca0ef649ff59f2394bb691ce5/pyopenjtalk/tsqyomi) (Text-to-Speech Quick Yomi Optimized Minimal Inferencer)
 written in Pure Rust.
 
+> [!WARNING]
+> This is unofficial port of tsqyomi. The original tsqyomi is written in Python and uses ONNXRuntime for inference. This port is written in Rust and uses tract
+> for inference, to make it easier to build and run on various platforms.
+
 ## Workspace Structure
 
 - `crates/tsqyomi`: Core library for tsqyomi-rs. It provides the main functionality for pronunciation prediction.
