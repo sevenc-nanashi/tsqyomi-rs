@@ -50,6 +50,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let stdin = io::stdin();
     let interactive = stdin.is_terminal();
     let mut lines = stdin.lock().lines();
+    println!("[表記:読み候補1|読み候補2] の形式で入力してください。");
+    println!("例：[人気:にんき|ひとけ]のない街にある[人気:にんき|ひとけ]のあるカフェ。");
     loop {
         if interactive {
             print!("> ");
