@@ -1,5 +1,5 @@
-//! Run with `cargo run -p jpreprocess-tsqyomi --example jpreprocess-repl`.
-//! Try `夜は人気がない。` and `この店は人気がある。`.
+//! `cargo run -p jpreprocess-tsqyomi --example jpreprocess-repl` で起動します。
+//! `夜は人気がない。` や `この店は人気がある。` を入力してみてください。
 
 use std::{
     error::Error,

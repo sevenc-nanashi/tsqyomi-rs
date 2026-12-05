@@ -1,24 +1,22 @@
 # tsqyomi-rs
 
-Port of [tsqyomi](https://github.com/tsukumijima/pyopenjtalk-plus/tree/674ba8fb7e27e9eca0ef649ff59f2394bb691ce5/pyopenjtalk/tsqyomi) (Text-to-Speech Quick Yomi Optimized Minimal Inferencer)
-written in Pure Rust.
+[tsqyomi](https://github.com/tsukumijima/pyopenjtalk-plus/tree/674ba8fb7e27e9eca0ef649ff59f2394bb691ce5/pyopenjtalk/tsqyomi)（Text-to-Speech Quick Yomi Optimized Minimal Inferencer）の Rust 移植。
 
 > [!WARNING]
-> This is unofficial port of tsqyomi. The original tsqyomi is written in Python and uses ONNXRuntime for inference. This port is written in Rust and uses tract
-> for inference, to make it easier to build and run on various platforms.
+> tsqyomi-rsは非公式移植です。
+> 元の tsqyomi は Python で書かれており、推論には ONNX Runtime を使います。この移植版では、さまざまなプラットフォームでビルド・実行しやすくするため、Rust 製の推論ライブラリ tract を使います。
 
-## Workspace Structure
+## ワークスペースの構成
 
-- `crates/tsqyomi`: Core library for tsqyomi-rs. It provides the main functionality for pronunciation prediction.
-- `crates/jpreprocess-tsqyomi`: Tokenizer for [jpreprocess](https://github.com/jpreprocess/jpreprocess) using the tsqyomi model.
+- `crates/tsqyomi`: 文脈に応じて読みを推定するコアライブラリ。
+- `crates/jpreprocess-tsqyomi`: tsqyomi のモデルを使う [jpreprocess](https://github.com/jpreprocess/jpreprocess) 用のトークナイザー。
 
-## Acknowledgements
+## 謝辞
 
-This project is based on the work of [tsqyomi](https://github.com/tsukumijima/pyopenjtalk-plus/tree/674ba8fb7e27e9eca0ef649ff59f2394bb691ce5/pyopenjtalk/tsqyomi), and
-the model is from [tsqyomi-model](https://huggingface.co/Aivis-Project/tsqyomi-models).
+このプロジェクトは [tsqyomi](https://github.com/tsukumijima/pyopenjtalk-plus/tree/674ba8fb7e27e9eca0ef649ff59f2394bb691ce5/pyopenjtalk/tsqyomi) をもとにしており、[tsqyomi-model](https://huggingface.co/Aivis-Project/tsqyomi-models) で公開されているモデルを使用しています。
 
 <details>
-<summary>pyopenjtalk-plus License</summary>
+<summary>pyopenjtalk-plus のライセンス</summary>
 
 ```
 MIT License
@@ -47,7 +45,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 </details>
 <details>
-<summary>tsqyomi-model License</summary>
+<summary>tsqyomi-model のライセンス</summary>
 
 ```
 MIT License

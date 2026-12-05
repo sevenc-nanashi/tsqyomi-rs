@@ -1,5 +1,5 @@
-//! Run with `cargo run -p tsqyomi --example repl`.
-//! Enter `夜は[人気:にんき|ひとけ]がない。` to predict a reading.
+//! `cargo run -p tsqyomi --example repl` で起動します。
+//! `夜は[人気:にんき|ひとけ]がない。` と入力すると、「人気」の読みを推定します。
 
 use std::io::{self, BufRead, IsTerminal, Write};
 

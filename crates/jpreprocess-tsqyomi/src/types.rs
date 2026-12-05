@@ -1,9 +1,9 @@
-//! All `char_span` fields are half-open Unicode scalar ranges in normalized text.
+//! すべての `char_span` は、正規化後のテキストにおける Unicode スカラー値単位の半開区間です。
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MeCabMorph {
     pub surface: String,
-    /// The surface followed by the dictionary columns.
+    /// 表層形に続けて辞書の各列を並べたもの。
     pub features: Vec<String>,
     pub char_span: (usize, usize),
     pub pos_id: u32,
@@ -39,7 +39,7 @@ pub struct CandidateNode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CandidatePath {
     pub path_id: usize,
-    /// The reference analyzer publishes single-node replacement paths.
+    /// 参照実装の解析器が出力する経路は、単一ノードへの置き換えに限られる。
     pub node_ids: Vec<usize>,
     pub char_span: (usize, usize),
     pub surface: String,

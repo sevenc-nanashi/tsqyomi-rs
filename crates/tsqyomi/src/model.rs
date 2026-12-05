@@ -1,4 +1,4 @@
-//! Model metadata and contextual prediction.
+//! モデルのメタデータと、文脈に基づく読みの推定。
 
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
@@ -37,12 +37,12 @@ impl TsqyomiError {
     }
 }
 
-/// An ordered piece of the input text.
+/// 入力テキストを出現順に分割した各区間。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Segment<'a> {
-    /// Text used as context, without selecting a reading.
+    /// 読みの推定対象にはせず、文脈として使うテキスト。
     Context(&'a str),
-    /// Text whose reading is selected from the supplied candidates.
+    /// 指定された候補から読みを選ぶ対象のテキスト。
     Target {
         text: &'a str,
         candidates: &'a [&'a str],
@@ -58,13 +58,13 @@ struct ReadingTarget<'a> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadingPrediction {
-    /// Index of the candidate segment in the entire input.
+    /// 入力全体における対象区間のインデックス。
     pub segment_index: usize,
-    /// Index of the selected reading in that segment's candidates.
+    /// 対象区間の候補一覧で、選ばれた読みのインデックス。
     pub candidate_index: usize,
-    /// The selected candidate, with its original spelling.
+    /// 選ばれた読み。候補に指定された表記をそのまま返す。
     pub pronunciation: String,
-    /// Scores in the input candidate order.
+    /// 各候補のスコア。入力時の候補順に並ぶ。
     pub scores: Vec<f32>,
 }
 
@@ -177,11 +177,11 @@ const INPUTS: [(&str, DatumType); 3] = [
 struct ModelWindow {
     input_ids: Vec<i64>,
     target_mask: Vec<bool>,
-    /// Targets in text order, represented by their original indices.
+    /// 対象をテキストの出現順に並べ、それぞれを元のインデックスで表す。
     ordered_targets: Vec<usize>,
 }
 
-/// A loaded reading model. Share it with `Arc` if needed; dropping it releases its resources.
+/// 読み込み済みの読み推定モデル。必要に応じて `Arc` で共有できる。破棄するとリソースが解放される。
 pub struct Tsqyomi {
     tokenizer: Tokenizer,
     model: InferenceModel,
@@ -192,7 +192,7 @@ pub struct Tsqyomi {
 }
 
 impl Tsqyomi {
-    /// Load a model from an explicit directory instead of the embedded assets.
+    /// 埋め込み済みのモデルデータではなく、指定したディレクトリからモデルを読み込む。
     pub fn load_from_dir(model_dir: &Path) -> Result<Self, TsqyomiError> {
         let metadata = TsqyomiMetadata::load(&model_dir.join("metadata.json"))?;
         let tokenizer = Tokenizer::from_file(model_dir.join("tokenizer.json"))
@@ -204,7 +204,7 @@ impl Tsqyomi {
         Self::new(tokenizer, model, metadata)
     }
 
-    /// Load the model assets embedded at build time without accessing the filesystem.
+    /// ビルド時に埋め込んだモデルを、ファイルシステムにアクセスせずに読み込む。
     pub fn load() -> Result<Self, TsqyomiError> {
         let metadata = serde_json::from_slice(include_bytes!(concat!(
             env!("TSQYOMI_EMBEDDED_MODEL_DIR"),
@@ -331,7 +331,7 @@ impl Tsqyomi {
         Ok(())
     }
 
-    /// Predict one reading per candidate segment, in input order.
+    /// 読み候補がある区間ごとに読みを1つ推定し、入力順に返す。
     pub fn predict(
         &self,
         segments: &[Segment<'_>],
@@ -597,7 +597,7 @@ impl Tsqyomi {
     }
 }
 
-/// Normalize kana to the pronunciation spelling used by the model's class map.
+/// かな表記を、モデルのクラス対応表が使う読みの表記に正規化する。
 pub fn canonicalize_pronunciation(pronunciation: &str) -> String {
     pronunciation
         .chars()

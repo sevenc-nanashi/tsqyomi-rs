@@ -1,4 +1,4 @@
-//! Optional, thread-local diagnostics for reading selection.
+//! 読みの選択過程を調べるための、スレッド単位で有効にできる診断機能。
 
 use std::cell::RefCell;
 
@@ -16,7 +16,7 @@ pub enum TargetDiagnosticOutcome {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TargetDiagnostic {
     pub segment_text: String,
-    /// Half-open Unicode scalar range, rebased to the normalized input text.
+    /// 正規化後の入力テキストの先頭を基準とした、Unicode スカラー値単位の半開区間。
     pub char_span: (usize, usize),
     pub surface: String,
     pub outcome: TargetDiagnosticOutcome,

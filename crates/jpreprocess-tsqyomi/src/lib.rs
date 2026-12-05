@@ -1,8 +1,8 @@
-//! A jpreprocess tokenizer that selects context-sensitive readings with tsqyomi.
+//! tsqyomi を使って文脈に応じた読みを選ぶ、jpreprocess 用のトークナイザー。
 //!
-//! Candidates come from exact dictionary matches at Lindera's best-path boundaries.
-//! Differences in segmentation, unknown words, or cost ties can change which readings
-//! are selected compared with pyopenjtalk-plus.
+//! Lindera の最適経路が示す単語境界を使い、表層形が完全に一致する辞書項目を候補にします。
+//! 単語の分割、未知語の扱い、コストが同じ場合の処理の違いにより、
+//! pyopenjtalk-plus とは異なる読みを選ぶことがあります。
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -66,7 +66,7 @@ pub struct TsqyomiTokenizer {
 }
 
 impl TsqyomiTokenizer {
-    /// Use a loaded model supplied by the caller. Share it across tokenizers with `Arc::clone`.
+    /// 呼び出し元が読み込んだモデルを使う。`Arc::clone` で複数のトークナイザー間で共有できる。
     pub fn new(segmenter: Segmenter, model: Arc<Tsqyomi>) -> Self {
         Self {
             segmenter,
@@ -75,7 +75,7 @@ impl TsqyomiTokenizer {
         }
     }
 
-    /// When enabled, a reachable user dictionary entry protects its span from tsqyomi.
+    /// 有効にすると、候補経路に含められるユーザー辞書の項目が覆う範囲では、tsqyomi で読みを変更しない。
     pub fn with_userdic_reading_protection(mut self, protect: bool) -> Self {
         self.userdic_reading_protection = protect;
         self
@@ -252,7 +252,7 @@ impl TsqyomiTokenizer {
         Ok(columns)
     }
 
-    /// Inspect the dictionary's best path and alternate candidates before prediction.
+    /// 読みを推定する前の辞書の最適経路と、それ以外の候補を調べる。
     pub fn analyze_candidates(
         &self,
         normalized_text: &str,

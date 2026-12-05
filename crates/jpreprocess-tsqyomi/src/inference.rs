@@ -1,4 +1,4 @@
-//! Dictionary candidate filtering and contextual reading selection.
+//! 辞書の候補を絞り込み、文脈に応じて読みを選ぶ。
 
 use std::collections::{HashMap, HashSet};
 
