@@ -3,7 +3,7 @@
 
 use std::{
     error::Error,
-    io::{self, BufRead, IsTerminal, Write},
+    io::{self, IsTerminal},
     sync::Arc,
     time::Instant,
 };
@@ -12,6 +12,7 @@ use jpreprocess::{kind::JPreprocessDictionaryKind, JPreprocess, SystemDictionary
 use jpreprocess_core::{token::Tokenizer, JPreprocessResult};
 use jpreprocess_tsqyomi::TsqyomiTokenizer;
 use lindera_segmenter::{mode::Mode, segmenter::Segmenter};
+use rustyline::{error::ReadlineError, DefaultEditor};
 use similar::{capture_diff_slices, Algorithm, DiffTag};
 use tsqyomi::Tsqyomi;
 use unicode_width::UnicodeWidthStr;
@@ -25,16 +26,24 @@ fn main() -> Result<(), Box<dyn Error>> {
     let frontend = JPreprocess::from_tokenizer(tokenizer);
 
     let stdin = io::stdin();
-    let interactive = stdin.is_terminal();
-    let color = io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-    let mut lines = stdin.lock().lines();
+    let stdout_is_terminal = io::stdout().is_terminal();
+    let color = stdout_is_terminal && std::env::var_os("NO_COLOR").is_none();
+    let mut editor = (stdin.is_terminal() && stdout_is_terminal)
+        .then(DefaultEditor::new)
+        .transpose()?;
+    let mut lines = stdin.lines();
     loop {
-        if interactive {
-            print!("> ");
-            io::stdout().flush()?;
-        }
-        let Some(line) = lines.next().transpose()? else {
-            break;
+        let line = if let Some(editor) = &mut editor {
+            match editor.readline("> ") {
+                Ok(line) => line,
+                Err(ReadlineError::Eof | ReadlineError::Interrupted) => break,
+                Err(error) => return Err(error.into()),
+            }
+        } else {
+            let Some(line) = lines.next().transpose()? else {
+                break;
+            };
+            line
         };
         let text = line.trim();
         if text.is_empty() {

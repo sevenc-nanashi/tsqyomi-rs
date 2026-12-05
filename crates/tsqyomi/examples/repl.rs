@@ -1,8 +1,9 @@
 //! `cargo run -p tsqyomi --example repl` で起動します。
 //! `夜は[人気:にんき|ひとけ]がない。` と入力すると、「人気」の読みを推定します。
 
-use std::io::{self, BufRead, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 
+use rustyline::{error::ReadlineError, DefaultEditor};
 use tsqyomi::{Segment, Tsqyomi};
 
 struct Part<'a> {
@@ -48,17 +49,24 @@ fn parse(mut line: &str) -> Result<Vec<Part<'_>>, &'static str> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let model = Tsqyomi::load()?;
     let stdin = io::stdin();
-    let interactive = stdin.is_terminal();
-    let mut lines = stdin.lock().lines();
+    let mut editor = (stdin.is_terminal() && io::stdout().is_terminal())
+        .then(DefaultEditor::new)
+        .transpose()?;
+    let mut lines = stdin.lines();
     println!("[表記:読み候補1|読み候補2] の形式で入力してください。");
     println!("例：[人気:にんき|ひとけ]のない街にある[人気:にんき|ひとけ]のあるカフェ。");
     loop {
-        if interactive {
-            print!("> ");
-            io::stdout().flush()?;
-        }
-        let Some(line) = lines.next().transpose()? else {
-            break;
+        let line = if let Some(editor) = &mut editor {
+            match editor.readline("> ") {
+                Ok(line) => line,
+                Err(ReadlineError::Eof | ReadlineError::Interrupted) => break,
+                Err(error) => return Err(error.into()),
+            }
+        } else {
+            let Some(line) = lines.next().transpose()? else {
+                break;
+            };
+            line
         };
         if line.trim().is_empty() {
             continue;
