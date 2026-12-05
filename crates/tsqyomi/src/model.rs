@@ -174,8 +174,6 @@ const INPUTS: [(&str, DatumType); 3] = [
     ("target_mask", DatumType::Bool),
 ];
 
-type Plan = TypedRunnableModel<TypedModel>;
-
 struct ModelWindow {
     input_ids: Vec<i64>,
     target_mask: Vec<bool>,
@@ -190,7 +188,7 @@ pub struct Tsqyomi {
     metadata: TsqyomiMetadata,
     boundary_ids: [u32; 2],
     input_indices: [usize; 3],
-    plans: Mutex<HashMap<(usize, usize), Arc<Plan>>>,
+    plans: Mutex<HashMap<(usize, usize), Arc<TypedRunnableModel>>>,
 }
 
 impl Tsqyomi {
@@ -490,7 +488,11 @@ impl Tsqyomi {
         })
     }
 
-    fn plan(&self, sequence_len: usize, target_count: usize) -> Result<Arc<Plan>, TsqyomiError> {
+    fn plan(
+        &self,
+        sequence_len: usize,
+        target_count: usize,
+    ) -> Result<Arc<TypedRunnableModel>, TsqyomiError> {
         let mut plans = self.plans.lock().expect("ONNX plan cache lock poisoned");
         let shape = (sequence_len, target_count);
         if let Some(plan) = plans.get(&shape) {
@@ -514,7 +516,7 @@ impl Tsqyomi {
             )?;
         // The public symbolic shape has been checked; infer the shape of this window.
         model.set_output_fact(0, InferenceFact::dt(DatumType::F32))?;
-        let plan = Arc::new(model.into_typed()?.into_optimized()?.into_runnable()?);
+        let plan = model.into_typed()?.into_optimized()?.into_runnable()?;
         // A document may use many shapes; don't retain a runnable graph for every one.
         if plans.len() >= 8 {
             plans.clear();
@@ -542,7 +544,7 @@ impl Tsqyomi {
         let outputs = self
             .plan(sequence_len, targets.len())?
             .run(inputs.into_iter().map(|(value, _)| value).collect())?;
-        let logits = outputs[0].to_array_view::<f32>()?;
+        let logits = outputs[0].to_plain_array_view::<f32>()?;
         let [1, target_count, class_count] = *logits.shape() else {
             return Err(TsqyomiError::InvalidOnnxContract(
                 "runtime output must be [1, targets, classes]".into(),
@@ -657,7 +659,7 @@ mod tests {
             )
             .unwrap();
         model.set_input_outlets(&inputs).unwrap();
-        model.set_output_outlets(&[output]).unwrap();
+        model.select_output_outlets(&[output]).unwrap();
         model
     }
 
