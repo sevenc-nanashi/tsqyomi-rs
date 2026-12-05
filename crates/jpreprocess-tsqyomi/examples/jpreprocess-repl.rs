@@ -8,7 +8,7 @@ use std::{
     time::Instant,
 };
 
-use jpreprocess::{kind::JPreprocessDictionaryKind, JPreprocess, SystemDictionaryConfig};
+use jpreprocess::JPreprocess;
 use jpreprocess_core::{token::Tokenizer, JPreprocessResult};
 use jpreprocess_tsqyomi::TsqyomiTokenizer;
 use lindera_segmenter::{mode::Mode, segmenter::Segmenter};
@@ -18,8 +18,7 @@ use tsqyomi::Tsqyomi;
 use unicode_width::UnicodeWidthStr;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let dictionary =
-        SystemDictionaryConfig::Bundled(JPreprocessDictionaryKind::NaistJdic).load()?;
+    let dictionary = jpreprocess_pyopenjtalk_plus_dict::load()?;
     let baseline = JPreprocess::with_dictionaries(dictionary.clone(), None);
     let segmenter = Segmenter::new(Mode::Normal, dictionary, None);
     let tokenizer = TsqyomiTokenizer::new(segmenter, Arc::new(Tsqyomi::load()?));
