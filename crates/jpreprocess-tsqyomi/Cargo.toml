@@ -13,7 +13,8 @@ lindera-dictionary = "~7.0.0"
 thiserror = "2.0"
 
 [dev-dependencies]
-jpreprocess = { version = "0.17.0", default-features = false, features = ["naist-jdic"] }
+jpreprocess = { version = "0.17.0", default-features = false, features = ["tokenizer"] }
+jpreprocess-pyopenjtalk-plus-dict = { git = "https://github.com/sevenc-nanashi/jpreprocess-pyopenjtalk-plus-dict", rev = "a553f6b1369da5d0a27ce2abd18b5aba88217e86" }
 rustyline = { version = "19.0", default-features = false }
 serde_json = "1.0"
 similar = { version = "3.2", default-features = false }
