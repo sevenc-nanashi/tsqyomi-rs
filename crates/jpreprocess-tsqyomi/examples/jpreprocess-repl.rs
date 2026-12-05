@@ -53,62 +53,115 @@ fn main() -> Result<(), Box<dyn Error>> {
         let compare = off.is_ok() && on.is_ok();
         let (left_title, left) = reading_column("tsqyomi OFF", off);
         let (right_title, right) = reading_column("tsqyomi ON", on);
-        let width = left
-            .iter()
-            .fold(left_title.width(), |width, cell| width.max(cell.width()));
-        print_row(&left_title, &right_title, width, false, color);
-        for op in capture_diff_slices(Algorithm::Myers, &left, &right) {
+        let title_width = left_title.width().max(right_title.width());
+        let mut rows = ["原文", &left_title, &right_title]
+            .map(|title| format!("{title}{}", " ".repeat(title_width - title.width())));
+        let [left_surfaces, right_surfaces] = [left.as_slice(), right.as_slice()].map(|phrases| {
+            phrases
+                .iter()
+                .map(|phrase| phrase.surface.as_str())
+                .collect::<Vec<_>>()
+        });
+        for op in capture_diff_slices(Algorithm::Myers, &left_surfaces, &right_surfaces) {
             let (tag, a, b) = op.as_tag_tuple();
             let (a, b) = (&left[a], &right[b]);
-            for i in 0..a.len().max(b.len()) {
-                print_row(
-                    a.get(i).map_or("", String::as_str),
-                    b.get(i).map_or("", String::as_str),
-                    width,
-                    compare && tag != DiffTag::Equal,
-                    color,
-                );
+            if tag == DiffTag::Equal {
+                for (off, on) in a.iter().zip(b) {
+                    let changed = compare && off.pronunciation != on.pronunciation;
+                    append_column(
+                        &mut rows,
+                        [&off.surface, &off.pronunciation, &on.pronunciation],
+                        changed,
+                        color,
+                    );
+                }
+            } else {
+                // Keep a split or merged phrase in the same column on all three rows.
+                let [off_surface, on_surface] = [a, b].map(|phrases| {
+                    phrases
+                        .iter()
+                        .map(|phrase| phrase.surface.as_str())
+                        .collect::<String>()
+                });
+                let surface = match (off_surface.as_str(), on_surface.as_str()) {
+                    ("", right) => right.to_owned(),
+                    (left, "") => left.to_owned(),
+                    (left, right) if left == right => left.to_owned(),
+                    (left, right) => format!("{left} / {right}"),
+                };
+                let [off, on] = [a, b].map(|phrases| {
+                    phrases
+                        .iter()
+                        .map(|phrase| phrase.pronunciation.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                });
+                append_column(&mut rows, [&surface, &off, &on], compare, color);
             }
+        }
+        for row in rows {
+            println!("{}", row.trim_end());
         }
     }
     Ok(())
 }
 
+fn append_column(rows: &mut [String; 3], cells: [&str; 3], changed: bool, color: bool) {
+    let width = cells
+        .iter()
+        .map(|cell| cell.width())
+        .max()
+        .expect("three rows");
+    for ((row, cell), highlight) in
+        rows.iter_mut()
+            .zip(cells)
+            .zip([None, Some("\x1b[31m"), Some("\x1b[32m")])
+    {
+        row.push_str(if changed && !color { " ≠ " } else { " │ " });
+        if let Some(highlight) = highlight.filter(|_| changed && color && !cell.is_empty()) {
+            row.push_str(highlight);
+            row.push_str(cell);
+            row.push_str("\x1b[0m");
+        } else {
+            row.push_str(cell);
+        }
+        row.push_str(&" ".repeat(width - cell.width()));
+    }
+}
+
+struct AccentPhrase {
+    surface: String,
+    pronunciation: String,
+}
+
 fn read_text(
     frontend: &JPreprocess<impl Tokenizer>,
     text: &str,
-) -> JPreprocessResult<(f64, Vec<String>)> {
+) -> JPreprocessResult<(f64, Vec<AccentPhrase>)> {
     let before = Instant::now();
     let mut njd = frontend.text_to_njd(text)?;
     njd.preprocess();
     let elapsed_ms = before.elapsed().as_secs_f64() * 1000.0;
     let readings = njd
         .nodes
-        .iter()
-        .map(|node| format!("{} → {}", node.get_string(), node.get_pron()))
+        .chunk_by(|_, next| next.get_chain_flag() == Some(true))
+        .map(|phrase| AccentPhrase {
+            surface: phrase.iter().map(|node| node.get_string()).collect(),
+            pronunciation: phrase
+                .iter()
+                .map(|node| node.get_pron().to_string())
+                .collect(),
+        })
         .collect();
     Ok((elapsed_ms, readings))
 }
 
 fn reading_column(
     label: &str,
-    result: JPreprocessResult<(f64, Vec<String>)>,
-) -> (String, Vec<String>) {
+    result: JPreprocessResult<(f64, Vec<AccentPhrase>)>,
+) -> (String, Vec<AccentPhrase>) {
     match result {
         Ok((elapsed_ms, readings)) => (format!("[{label}] took {elapsed_ms:.3} ms"), readings),
-        Err(error) => (format!("[{label}]"), vec![error.to_string()]),
-    }
-}
-
-fn print_row(left: &str, right: &str, width: usize, changed: bool, color: bool) {
-    let padding = width - left.width();
-    if changed && color {
-        println!(
-            "\x1b[31m{left}\x1b[0m{:padding$} ≠ \x1b[32m{right}\x1b[0m",
-            ""
-        );
-    } else {
-        let separator = if changed { '≠' } else { '│' };
-        println!("{left}{:padding$} {separator} {right}", "");
+        Err(error) => (format!("[{label}] {error}"), Vec::new()),
     }
 }
