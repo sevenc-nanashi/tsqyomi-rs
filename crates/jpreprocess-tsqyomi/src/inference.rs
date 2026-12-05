@@ -1,6 +1,6 @@
 //! 辞書の候補を絞り込み、文脈に応じて読みを選ぶ。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tsqyomi::{
     canonicalize_pronunciation, ReadingPrediction, Segment, TsqyomiError, TsqyomiMetadata,
@@ -101,6 +101,7 @@ pub(crate) fn select(
         analysis,
         target_spans,
         metadata,
+        tokenizer.connection_cost_scale,
         |text, targets| {
             let char_bytes = char_boundaries(text);
             let pronunciations: Vec<Vec<_>> = targets
@@ -130,6 +131,7 @@ fn select_from_analysis(
     mut analysis: ReadingAnalysis,
     target_spans: Vec<Span>,
     metadata: &TsqyomiMetadata,
+    connection_cost_scale: Option<f64>,
     predict: impl FnOnce(&str, &[ReadingTarget]) -> Result<Vec<ReadingPrediction>, TsqyomiError>,
 ) -> Result<(Vec<String>, Vec<MeCabMorph>), TsqyomiError> {
     let normalized = &analysis.normalized_text;
@@ -191,9 +193,11 @@ fn select_from_analysis(
             .collect();
         let default = default_path_pronunciation(&analysis.morphs, morph_range);
         if class_indices.len() == 1
-            || default.as_ref().is_some_and(|pronunciation| {
-                prefer_default_by_cost(&target.span_paths, allowed, pronunciation)
-            })
+            || default.as_deref().zip(connection_cost_scale).is_some_and(
+                |(pronunciation, scale)| {
+                    prefer_default_by_cost(&target.span_paths, allowed, pronunciation, scale)
+                },
+            )
         {
             target.selected_pronunciation = default;
             target.was_preserved = true;
@@ -433,28 +437,40 @@ fn prefer_default_by_cost(
     paths: &[&CandidatePath],
     allowed: &HashMap<String, usize>,
     default: &str,
+    scale: f64,
 ) -> bool {
-    // shortcut: fixed threshold chosen on NAIST-JDIC examples; recalibrate for other cost scales.
-    const MIN_COST_GAP: i64 = 3900;
-    let Some(default_class) = allowed.get(&canonicalize_pronunciation(default)) else {
+    const MIN_DEFAULT_WEIGHT: f64 = 0.95;
+    let Some(&default_class) = allowed.get(&canonicalize_pronunciation(default)) else {
         return false;
     };
-    let is_default = |path: &CandidatePath| {
-        allowed[&canonicalize_pronunciation(&path.pronunciation)] == *default_class
-    };
+    let class = |path: &CandidatePath| allowed[&canonicalize_pronunciation(&path.pronunciation)];
     let Some(best_default) = paths
         .iter()
         .copied()
-        .filter(|path| is_default(path))
+        .filter(|path| class(path) == default_class)
         .min_by_key(|path| path.boundary_cost)
     else {
         return false;
     };
-    // A high word cost alone is not evidence of poor contextual fit.
-    paths.iter().filter(|path| !is_default(path)).all(|path| {
-        path.boundary_cost - best_default.boundary_cost >= MIN_COST_GAP
-            && path.right_boundary_cost - best_default.right_boundary_cost >= MIN_COST_GAP
-    })
+    let mut gaps = BTreeMap::<_, i64>::new();
+    for path in paths {
+        let class = class(path);
+        if class == default_class {
+            continue;
+        }
+        // A high word cost alone is not evidence of poor contextual fit.
+        let gap = (path.boundary_cost - best_default.boundary_cost)
+            .min(path.right_boundary_cost - best_default.right_boundary_cost);
+        gaps.entry(class)
+            .and_modify(|best| *best = (*best).min(gap))
+            .or_insert(gap);
+    }
+    // Count each reading class once, using its strongest competing path.
+    let alternative_weight: f64 = gaps
+        .values()
+        .map(|&gap| (-(gap as f64) / scale).exp())
+        .sum();
+    1.0 / (1.0 + alternative_weight) >= MIN_DEFAULT_WEIGHT
 }
 
 fn group_adjacent_targets<'a, 'p>(
@@ -710,21 +726,21 @@ mod tests {
     }
 
     #[test]
-    fn preserves_default_only_when_alternatives_have_high_connection_and_total_costs() {
-        let classes = HashMap::from([("オリ".to_owned(), 0), ("クダリ".to_owned(), 1)]);
+    fn preserves_default_only_when_it_outweighs_the_combined_alternatives() {
+        let classes = HashMap::from([
+            ("オリ".to_owned(), 0),
+            ("クダリ".to_owned(), 1),
+            ("サガリ".to_owned(), 2),
+        ]);
         let (_, default) = candidate(0, morph("下り", 0, &[], "オリ"), 3976, -7302, 0);
         let (_, alternative) = candidate(1, morph("下り", 0, &[], "クダリ"), 3872, -3283, 0);
         let (_, word_cost_only) = candidate(2, morph("下り", 0, &[], "クダリ"), 8976, -7302, 0);
-        assert!(prefer_default_by_cost(
-            &[&default, &alternative],
-            &classes,
-            "オリ"
-        ));
-        assert!(!prefer_default_by_cost(
-            &[&default, &alternative, &word_cost_only],
-            &classes,
-            "オリ"
-        ));
+        let (_, another_class) = candidate(3, morph("下り", 0, &[], "サガリ"), 3872, -3283, 0);
+        let prefer =
+            |paths: &[&CandidatePath]| prefer_default_by_cost(paths, &classes, "オリ", 1300.0);
+        assert!(prefer(&[&default, &alternative, &alternative]));
+        assert!(!prefer(&[&default, &alternative, &another_class]));
+        assert!(!prefer(&[&default, &word_cost_only]));
     }
 
     fn analysis_fixture() -> ReadingAnalysis {
@@ -830,6 +846,7 @@ mod tests {
                 metadata.surfaces_by_first_character(),
             ),
             &metadata,
+            None,
             predict,
         )
         .unwrap();
@@ -894,6 +911,7 @@ mod tests {
                 metadata.surfaces_by_first_character(),
             ),
             &metadata,
+            None,
             predict,
         )
         .unwrap();
