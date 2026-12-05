@@ -43,38 +43,17 @@ impl<'a> ResolvedTarget<'a> {
         if !diagnostics::is_recording() {
             return;
         }
-        let mut reachable = self.target.pronunciations.clone();
-        if let Some(pronunciation) = &self.selected_pronunciation {
-            if outcome == Outcome::DictionaryDefaultProtected && !reachable.contains(pronunciation)
-            {
-                reachable.insert(0, pronunciation.clone());
-            }
-        }
         diagnostics::record(TargetDiagnostic {
             segment_text: text.to_owned(),
             char_span: self.target.char_span,
             surface: self.target.surface.clone(),
             outcome,
-            reachable_pronunciations: reachable,
+            reachable_pronunciations: self.target.pronunciations.clone(),
             selected_pronunciation: self.selected_pronunciation.clone(),
             score_margin: self.score_margin,
             was_preserved: self.was_preserved,
         });
     }
-}
-
-fn has_pos(morph: &MeCabMorph, pos: &[&str]) -> bool {
-    columns_match(&morph.features, 1, pos)
-}
-
-fn columns_match(columns: &[String], start: usize, values: &[&str]) -> bool {
-    columns
-        .get(start..start + values.len())
-        .is_some_and(|fields| fields == values)
-}
-
-fn contiguous(left: &MeCabMorph, right: &MeCabMorph) -> bool {
-    left.char_span.1 == right.char_span.0
 }
 
 fn default_path_pronunciation(morphs: &[MeCabMorph], (start, end): Span) -> Option<String> {
@@ -85,354 +64,6 @@ fn default_path_pronunciation(morphs: &[MeCabMorph], (start, end): Span) -> Opti
             .push_str(morph.features.get(9)?);
     }
     pronunciation
-}
-
-fn is_general_counter_suffix(morph: &MeCabMorph) -> bool {
-    has_pos(morph, &["名詞", "接尾", "助数詞"])
-}
-
-fn is_minute_counter_suffix(morph: &MeCabMorph) -> bool {
-    morph.surface == "分" && is_general_counter_suffix(morph)
-}
-
-fn is_hour_counter_suffix(morph: &MeCabMorph) -> bool {
-    morph.surface == "時" && is_general_counter_suffix(morph)
-}
-
-fn is_duration_kan_suffix(morph: &MeCabMorph) -> bool {
-    morph.surface == "間" && has_pos(morph, &["名詞", "接尾"])
-}
-
-fn is_hour_duration_head_morph(morph: &MeCabMorph) -> bool {
-    if morph.surface.ends_with("時間") && has_pos(morph, &["名詞", "一般"]) {
-        return true;
-    }
-    morph.surface != "何時"
-        && morph.surface.ends_with('時')
-        && (has_pos(morph, &["名詞", "一般"]) || has_pos(morph, &["名詞", "固有名詞", "地域"]))
-}
-
-fn is_numeral(morph: &MeCabMorph) -> bool {
-    has_pos(morph, &["名詞", "数"])
-}
-
-fn is_duration_month_morph(morphs: &[MeCabMorph], index: usize) -> bool {
-    let morph = &morphs[index];
-    if morph.surface != "一月" || !has_pos(morph, &["名詞", "一般"]) {
-        return false;
-    }
-    if index >= 2 {
-        let modifier = &morphs[index - 2];
-        let previous = &morphs[index - 1];
-        if previous.surface == "の"
-            && matches!(
-                modifier.surface.as_str(),
-                "前年" | "去年" | "昨年" | "今年" | "来年" | "翌年" | "再来年" | "次"
-            )
-            && contiguous(modifier, previous)
-            && contiguous(previous, morph)
-        {
-            return false;
-        }
-    }
-    morphs.get(index + 1).is_some_and(|following| {
-        contiguous(morph, following)
-            && matches!(
-                following.surface.as_str(),
-                "間" | "前"
-                    | "後"
-                    | "以内"
-                    | "以上"
-                    | "以下"
-                    | "未満"
-                    | "程度"
-                    | "ほど"
-                    | "くらい"
-                    | "ぐらい"
-            )
-    })
-}
-
-fn is_contiguous_go_suffix_morph(morph: &MeCabMorph, previous: &MeCabMorph) -> bool {
-    has_pos(previous, &["名詞"])
-        && contiguous(previous, morph)
-        && morph.surface == "後"
-        && has_pos(morph, &["名詞", "接尾", "副詞可能"])
-        && columns_match(&morph.features, 9, &["ゴ"])
-}
-
-fn find_dictionary_owned_quantity_ranges(morphs: &[MeCabMorph]) -> Vec<Span> {
-    let mut protected = Vec::new();
-    let mut index = 0;
-    while let Some(morph) = morphs.get(index) {
-        let next = |offset: usize| morphs.get(index + offset);
-        if is_duration_month_morph(morphs, index) {
-            protected.push(morph.char_span);
-            index += 1;
-            continue;
-        }
-        // 日中 is a compound reading only when 日 isn't part of a numeric expression.
-        if let (Some(day), Some(middle)) = (next(1), next(2)) {
-            if is_numeral(morph)
-                && day.surface == "日"
-                && middle.surface == "中"
-                && contiguous(morph, day)
-                && contiguous(day, middle)
-            {
-                protected.push((day.char_span.0, middle.char_span.1));
-                index += 3;
-                continue;
-            }
-        }
-        if morph.surface == "何分"
-            || (is_hour_duration_head_morph(morph) && morph.surface.ends_with("時間"))
-        {
-            protected.push(morph.char_span);
-            index += 1;
-            continue;
-        }
-        if let Some(following) = next(1).filter(|following| contiguous(morph, following)) {
-            if is_hour_duration_head_morph(morph)
-                && is_duration_kan_suffix(following)
-                && has_pos(following, &["名詞", "接尾", "一般"])
-            {
-                protected.push((morph.char_span.0, following.char_span.1));
-                index += 2;
-                continue;
-            }
-            if morph.surface == "何時間" {
-                if following.surface == "何分" {
-                    protected.push(following.char_span);
-                    index += 2;
-                    continue;
-                }
-                if let Some(minute) = next(2) {
-                    if following.surface == "何"
-                        && contiguous(following, minute)
-                        && is_minute_counter_suffix(minute)
-                    {
-                        protected.push((following.char_span.0, minute.char_span.1));
-                        index += 3;
-                        continue;
-                    }
-                }
-            }
-            if morph.surface == "何" {
-                if is_minute_counter_suffix(following) {
-                    protected.push((morph.char_span.0, following.char_span.1));
-                    index += 2;
-                    continue;
-                }
-                if is_hour_counter_suffix(following) {
-                    if let Some(third) = next(2).filter(|third| contiguous(following, third)) {
-                        if let Some(fourth) = next(3).filter(|fourth| contiguous(third, fourth)) {
-                            if third.surface == "何" && is_minute_counter_suffix(fourth) {
-                                protected.push((morph.char_span.0, fourth.char_span.1));
-                                index += 4;
-                                continue;
-                            }
-                            if third.surface == "まで"
-                                && is_contiguous_go_suffix_morph(fourth, third)
-                            {
-                                protected.push((morph.char_span.0, third.char_span.1));
-                                index += 3;
-                                continue;
-                            }
-                        }
-                        if is_contiguous_go_suffix_morph(third, following) {
-                            protected.push((morph.char_span.0, third.char_span.1));
-                            index += 3;
-                            continue;
-                        }
-                    }
-                }
-                if is_numeral(morph)
-                    && is_general_counter_suffix(following)
-                    && !matches!(following.surface.as_str(), "人" | "色" | "時" | "手")
-                {
-                    protected.push((morph.char_span.0, following.char_span.1));
-                    index += 2;
-                    continue;
-                }
-            }
-            if morph.surface == "何時" && is_duration_kan_suffix(following) {
-                protected.push((morph.char_span.0, following.char_span.1));
-                index += 2;
-                continue;
-            }
-        }
-        if !is_numeral(morph) {
-            index += 1;
-            continue;
-        }
-        let mut number_end = index + 1;
-        while morphs
-            .get(number_end)
-            .is_some_and(|next| is_numeral(next) && contiguous(&morphs[number_end - 1], next))
-        {
-            number_end += 1;
-        }
-        if let Some(counter) = morphs
-            .get(number_end)
-            .filter(|counter| contiguous(&morphs[number_end - 1], counter))
-        {
-            if is_hour_counter_suffix(counter) {
-                if let Some(duration) = morphs.get(number_end + 1) {
-                    if contiguous(counter, duration) && is_duration_kan_suffix(duration) {
-                        protected.push((morph.char_span.0, duration.char_span.1));
-                    }
-                }
-            }
-            if number_end > index + 1 && is_minute_counter_suffix(counter) {
-                protected.push((morph.char_span.0, counter.char_span.1));
-            }
-        }
-        index = number_end;
-    }
-    for pair in morphs.windows(2) {
-        let (previous, morph) = (&pair[0], &pair[1]);
-        if is_contiguous_go_suffix_morph(morph, previous)
-            && !protected
-                .iter()
-                .any(|&(start, end)| start <= morph.char_span.0 && morph.char_span.1 <= end)
-        {
-            protected.push(morph.char_span);
-        }
-    }
-    let mut seen = HashSet::new();
-    protected.retain(|span| seen.insert(*span));
-    protected
-}
-
-fn is_hiragana_word(text: &str) -> bool {
-    !text.is_empty() && text.chars().all(|c| ('ぁ'..='ゖ').contains(&c))
-}
-
-fn single_pronunciation<'a>(paths: impl Iterator<Item = &'a CandidatePath>) -> Option<&'a str> {
-    let mut pronunciations = paths.map(|path| path.pronunciation.as_str());
-    let first = pronunciations.next()?;
-    pronunciations
-        .all(|pronunciation| pronunciation == first)
-        .then_some(first)
-}
-
-fn resolve_selected_pronunciations(
-    metadata: &TsqyomiMetadata,
-    targets: &mut [ResolvedTarget<'_>],
-    predictions: Vec<ReadingPrediction>,
-    morphs: &[MeCabMorph],
-) {
-    assert_eq!(
-        targets.len(),
-        predictions.len(),
-        "one prediction per target"
-    );
-    let preserve_pairs: HashSet<_> = metadata
-        .preserve_dictionary_default_pronunciations
-        .iter()
-        .map(|(surface, pronunciation)| (surface.as_str(), pronunciation.as_str()))
-        .collect();
-    for (target, mut prediction) in targets.iter_mut().zip(predictions) {
-        let (start, end) = target.morph_range;
-        let (char_start, char_end) = target.target.char_span;
-        let default_pronunciation = default_path_pronunciation(morphs, (start, end));
-        let default_morphs = &morphs[start..end];
-        let previous = start.checked_sub(1).map(|index| &morphs[index]);
-        let before_previous = start.checked_sub(2).map(|index| &morphs[index]);
-        let following = morphs.get(end);
-        let is_inflection_fragment =
-            previous
-                .zip(before_previous)
-                .is_some_and(|(previous, before)| {
-                    has_pos(previous, &["名詞", "一般"])
-                        && is_hiragana_word(&previous.surface)
-                        && has_pos(before, &["動詞"])
-                        && contiguous(before, previous)
-                        && previous.char_span.1 == char_start
-                });
-        let is_compound_suffix_default = matches!(default_morphs, [morph] if has_pos(morph, &["名詞", "接尾"]))
-            && previous.is_some_and(|previous| {
-                has_pos(previous, &["名詞"])
-                    && previous
-                        .features
-                        .get(2)
-                        .is_some_and(|pos| pos != "副詞可能")
-                    && previous.char_span.1 == char_start
-            })
-            && !is_inflection_fragment
-            && default_pronunciation
-                .as_ref()
-                .is_some_and(|default| !target.target.pronunciations.contains(default));
-
-        // 「後を」 favors the independent noun, but not in a compound such as 「選挙後を」.
-        if target.target.surface == "後"
-            && following.is_some_and(|following| {
-                following.char_span.0 == char_end
-                    && following.surface == "を"
-                    && has_pos(following, &["助詞", "格助詞"])
-            })
-            && !previous.is_some_and(|previous| {
-                previous.char_span.1 == char_start && has_pos(previous, &["名詞"])
-            })
-        {
-            if let Some(pronunciation) = single_pronunciation(target.span_paths.iter().copied().filter(|path| {
-                matches!(&path.features[..], [feature] if columns_match(&feature_columns(feature, &path.surface), 1, &["名詞", "副詞可能"]))
-            })) {
-                prediction.pronunciation = pronunciation.to_owned();
-            }
-        }
-        if target.target.surface == "表"
-            && previous
-                .zip(before_previous)
-                .is_some_and(|(previous, before)| {
-                    previous.surface == "回"
-                        && is_general_counter_suffix(previous)
-                        && is_numeral(before)
-                        && contiguous(before, previous)
-                        && previous.char_span.1 == char_start
-                })
-        {
-            if let Some(pronunciation) = single_pronunciation(
-                target
-                    .span_paths
-                    .iter()
-                    .copied()
-                    .filter(|path| canonicalize_pronunciation(&path.pronunciation) == "オモテ"),
-            ) {
-                prediction.pronunciation = pronunciation.to_owned();
-            }
-        }
-        let is_juubun_adjective = target.target.surface == "十分"
-            && matches!(default_morphs, [morph] if has_pos(morph, &["名詞", "形容動詞語幹"]))
-            && following.is_some_and(|following| {
-                following.char_span.0 == char_end
-                    && matches!(following.surface.as_str(), "に" | "な")
-            });
-        let is_toki_noun = target.target.surface == "時"
-            && (previous.is_some_and(|previous| {
-                previous.char_span.1 == char_start && has_pos(previous, &["助詞", "連体化"])
-            }) || following.is_some_and(|following| {
-                following.char_span.0 == char_end && following.surface == "あたかも"
-            }));
-        if let Some(default) = default_pronunciation {
-            if is_juubun_adjective
-                || is_toki_noun
-                || (prediction.pronunciation != default
-                    && (preserve_pairs
-                        .contains(&(target.target.surface.as_str(), default.as_str()))
-                        || is_compound_suffix_default))
-            {
-                prediction.pronunciation = default;
-                target.was_preserved = true;
-            }
-        }
-        prediction.scores.sort_by(|a, b| b.total_cmp(a));
-        target.score_margin = match prediction.scores.as_slice() {
-            [first, second, ..] => Some(first - second),
-            _ => None,
-        };
-        target.selected_pronunciation = Some(prediction.pronunciation);
-    }
 }
 
 pub(crate) fn select(
@@ -508,7 +139,6 @@ fn select_from_analysis(
         .iter()
         .map(|node| (node.node_id, node))
         .collect::<Nodes<'_>>();
-    let dictionary_ranges = find_dictionary_owned_quantity_ranges(&analysis.morphs);
     let mut targets = Vec::new();
     for char_span @ (start, end) in target_spans {
         let surface = &normalized[char_bytes[start]..char_bytes[end]];
@@ -530,20 +160,9 @@ fn select_from_analysis(
             continue;
         };
         target.morph_range = morph_range;
-        if is_inside_numeral_run(&analysis.morphs, morph_range)
-            || dictionary_ranges
-                .iter()
-                .any(|&(left, right)| left <= start && end <= right)
-        {
-            target.selected_pronunciation =
-                default_path_pronunciation(&analysis.morphs, morph_range);
-            target.was_preserved = true;
-            target.record(normalized, Outcome::DictionaryDefaultProtected);
-            continue;
-        }
         let (paths, protected) =
             eligible_span_paths(&analysis.paths, char_span, surface, allowed, &nodes);
-        target.span_paths = filter_inflection_paths(&analysis.morphs, morph_range, paths);
+        target.span_paths = paths;
         let mut seen = HashSet::new();
         target.target.pronunciations.extend(
             target
@@ -570,22 +189,15 @@ fn select_from_analysis(
             .iter()
             .map(|pronunciation| allowed[&canonicalize_pronunciation(pronunciation)])
             .collect();
-        if class_indices.len() == 1 {
-            target.selected_pronunciation =
-                default_path_pronunciation(&analysis.morphs, morph_range);
+        let default = default_path_pronunciation(&analysis.morphs, morph_range);
+        if class_indices.len() == 1
+            || default.as_ref().is_some_and(|pronunciation| {
+                prefer_default_by_cost(&target.span_paths, allowed, pronunciation)
+            })
+        {
+            target.selected_pronunciation = default;
             target.was_preserved = true;
-            // In this diagnostic the reachable list comes from the lattice, not the default.
-            let diagnostic = TargetDiagnostic {
-                segment_text: normalized.clone(),
-                char_span,
-                surface: surface.to_owned(),
-                outcome: Outcome::DictionaryDefaultProtected,
-                reachable_pronunciations: target.target.pronunciations,
-                selected_pronunciation: target.selected_pronunciation,
-                score_margin: None,
-                was_preserved: true,
-            };
-            diagnostics::record(diagnostic);
+            target.record(normalized, Outcome::DictionaryDefaultProtected);
             continue;
         }
         targets.push(target);
@@ -595,7 +207,19 @@ fn select_from_analysis(
     }
     let reading_targets: Vec<_> = targets.iter().map(|target| target.target.clone()).collect();
     let predictions = predict(normalized, &reading_targets)?;
-    resolve_selected_pronunciations(metadata, &mut targets, predictions, &analysis.morphs);
+    assert_eq!(
+        targets.len(),
+        predictions.len(),
+        "one prediction per target"
+    );
+    for (target, mut prediction) in targets.iter_mut().zip(predictions) {
+        prediction.scores.sort_by(|a, b| b.total_cmp(a));
+        target.score_margin = match prediction.scores.as_slice() {
+            [first, second, ..] => Some(first - second),
+            _ => None,
+        };
+        target.selected_pronunciation = Some(prediction.pronunciation);
+    }
     targets.retain(|target| {
         let selected = target
             .selected_pronunciation
@@ -780,17 +404,6 @@ fn find_exact_morph_range(morphs: &[MeCabMorph], (start, end): Span) -> Option<S
     None
 }
 
-fn is_inside_numeral_run(morphs: &[MeCabMorph], (start, end): Span) -> bool {
-    (start > 0
-        && is_numeral(&morphs[start - 1])
-        && is_numeral(&morphs[start])
-        && contiguous(&morphs[start - 1], &morphs[start]))
-        || (end < morphs.len()
-            && is_numeral(&morphs[end - 1])
-            && is_numeral(&morphs[end])
-            && contiguous(&morphs[end - 1], &morphs[end]))
-}
-
 fn eligible_span_paths<'a>(
     paths: &'a [CandidatePath],
     char_span: Span,
@@ -816,51 +429,32 @@ fn eligible_span_paths<'a>(
     (eligible, false)
 }
 
-fn filter_inflection_paths<'a>(
-    morphs: &[MeCabMorph],
-    (start, end): Span,
-    mut paths: Vec<&'a CandidatePath>,
-) -> Vec<&'a CandidatePath> {
-    if end - start != 1 || end == morphs.len() {
-        return paths;
-    }
-    let (morph, following) = (&morphs[start], &morphs[end]);
-    if !has_pos(morph, &["動詞"])
-        || !columns_match(&morph.features, 5, &["一段"])
-        || !contiguous(morph, following)
-    {
-        return paths;
-    }
-    let past_or_te = morph
-        .features
-        .get(6)
-        .is_some_and(|form| form.starts_with("連用"))
-        && ((matches!(following.surface.as_str(), "て" | "で")
-            && has_pos(following, &["助詞", "接続助詞"]))
-            || columns_match(&following.features, 5, &["特殊・タ"]));
-    let negative = columns_match(&morph.features, 6, &["未然形"])
-        && has_pos(following, &["助動詞"])
-        && columns_match(&following.features, 5, &["特殊・ヌ"]);
-    if past_or_te || negative {
-        paths.retain(|path| {
-            let [feature] = &path.features[..] else {
-                return false;
-            };
-            let features = feature_columns(feature, &path.surface);
-            let expected_form = if negative {
-                "未然形"
-            } else if features
-                .get(5)
-                .is_some_and(|kind| kind.starts_with("五段") && kind != "五段・サ行")
-            {
-                "連用タ接続"
-            } else {
-                "連用形"
-            };
-            columns_match(&features, 1, &["動詞"]) && columns_match(&features, 6, &[expected_form])
-        });
-    }
-    paths
+fn prefer_default_by_cost(
+    paths: &[&CandidatePath],
+    allowed: &HashMap<String, usize>,
+    default: &str,
+) -> bool {
+    // shortcut: fixed threshold chosen on NAIST-JDIC examples; recalibrate for other cost scales.
+    const MIN_COST_GAP: i64 = 3900;
+    let Some(default_class) = allowed.get(&canonicalize_pronunciation(default)) else {
+        return false;
+    };
+    let is_default = |path: &CandidatePath| {
+        allowed[&canonicalize_pronunciation(&path.pronunciation)] == *default_class
+    };
+    let Some(best_default) = paths
+        .iter()
+        .copied()
+        .filter(|path| is_default(path))
+        .min_by_key(|path| path.boundary_cost)
+    else {
+        return false;
+    };
+    // A high word cost alone is not evidence of poor contextual fit.
+    paths.iter().filter(|path| !is_default(path)).all(|path| {
+        path.boundary_cost - best_default.boundary_cost >= MIN_COST_GAP
+            && path.right_boundary_cost - best_default.right_boundary_cost >= MIN_COST_GAP
+    })
 }
 
 fn group_adjacent_targets<'a, 'p>(
@@ -1078,8 +672,6 @@ mod tests {
     #[test]
     fn canonicalize_pronunciation_changes_only_the_dictionary_aliases() {
         assert_eq!(canonicalize_pronunciation("ヒヅキヲミヂ"), "ヒズキオミジ");
-        assert!(is_hiragana_word("ぐる"));
-        assert!(!is_hiragana_word("ぐル"));
     }
 
     #[test]
@@ -1118,211 +710,21 @@ mod tests {
     }
 
     #[test]
-    fn find_dictionary_owned_quantity_ranges_protects_only_deterministic_expressions() {
-        let numeral = &["名詞", "数"];
-        let counter = &["名詞", "接尾", "助数詞"];
-        let go = &["名詞", "接尾", "副詞可能"];
-        let general = &["名詞", "一般"];
-        let duration = &["名詞", "接尾", "一般"];
-        for (morphs, expected) in [
-            (
-                vec![
-                    morph("何", 0, numeral, "ナン"),
-                    morph("時", 1, counter, "ジ"),
-                    morph("何", 2, numeral, "ナン"),
-                    morph("分", 3, counter, "プン"),
-                ],
-                vec![(0, 4)],
-            ),
-            (
-                vec![
-                    morph("何", 0, numeral, "ナン"),
-                    morph("時", 1, counter, "ジ"),
-                    morph("後", 2, go, "ゴ"),
-                ],
-                vec![(0, 3)],
-            ),
-            (
-                vec![
-                    morph("何", 0, numeral, "ナン"),
-                    morph("人", 1, counter, "ニン"),
-                ],
-                vec![],
-            ),
-            (
-                vec![
-                    morph("何", 0, numeral, "ナン"),
-                    morph("枚", 1, counter, "マイ"),
-                ],
-                vec![(0, 2)],
-            ),
-            (
-                vec![
-                    morph("何時", 0, general, "ナンジ"),
-                    morph("間", 2, duration, "カン"),
-                ],
-                vec![(0, 3)],
-            ),
-            (
-                vec![
-                    morph("三", 0, numeral, "サン"),
-                    morph("時", 1, counter, "ジ"),
-                    morph("間", 2, duration, "カン"),
-                ],
-                vec![(0, 3)],
-            ),
-            (
-                vec![
-                    morph("十", 0, numeral, "ジュウ"),
-                    morph("二", 1, numeral, "ニ"),
-                    morph("分", 2, counter, "フン"),
-                ],
-                vec![(0, 3)],
-            ),
-            (
-                vec![
-                    morph("十", 0, numeral, "ジュウ"),
-                    morph("二", 2, numeral, "ニ"),
-                    morph("分", 3, counter, "フン"),
-                ],
-                vec![],
-            ),
-            (
-                vec![
-                    morph("１", 0, numeral, "イチ"),
-                    morph("日", 1, counter, "ニチ"),
-                    morph("中", 2, general, "ジュウ"),
-                ],
-                vec![(1, 3)],
-            ),
-            (
-                vec![
-                    morph("一月", 0, general, "ヒトツキ"),
-                    morph("前", 2, duration, "マエ"),
-                ],
-                vec![(0, 2)],
-            ),
-            (
-                vec![
-                    morph("来年", 0, general, "ライネン"),
-                    morph("の", 2, &["助詞", "連体化"], "ノ"),
-                    morph("一月", 3, general, "ヒトツキ"),
-                    morph("前", 5, general, "マエ"),
-                ],
-                vec![],
-            ),
-        ] {
-            assert_eq!(
-                find_dictionary_owned_quantity_ranges(&morphs),
-                expected,
-                "{morphs:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn filter_inflection_paths_rejects_godan_continuative_without_te_form() {
-        let ichidan = &["動詞", "自立", "*", "*", "一段", "連用形"];
-        let godan = &["動詞", "自立", "*", "*", "五段・ラ行", "連用形"];
-        let morphs = [
-            morph("下り", 0, ichidan, "オリ"),
-            morph("て", 2, &["助詞", "接続助詞"], "テ"),
-        ];
-        let (_, allowed) = candidate(0, morphs[0].clone(), 0, 0, 0);
-        let (_, rejected) = candidate(1, morph("下り", 0, godan, "クダリ"), 0, 0, 0);
-        assert_eq!(
-            filter_inflection_paths(&morphs, (0, 1), vec![&allowed, &rejected]),
-            [&allowed]
-        );
-    }
-
-    #[test]
-    fn resolve_selected_pronunciations_applies_morphological_overrides() {
-        let noun = ["名詞", "一般"];
-        let cases = [
-            (
-                vec![
-                    morph("後", 0, &["名詞", "接尾", "副詞可能"], "ゴ"),
-                    morph("を", 1, &["助詞", "格助詞"], "オ"),
-                ],
-                0,
-                "ゴ",
-                "アト",
-                ["名詞", "副詞可能"],
-                false,
-            ),
-            (
-                vec![
-                    morph("三", 0, &["名詞", "数"], "サン"),
-                    morph("回", 1, &["名詞", "接尾", "助数詞"], "カイ"),
-                    morph("表", 2, &noun, "ヒョウ"),
-                ],
-                2,
-                "ヒョウ",
-                "オモテ",
-                noun,
-                false,
-            ),
-            (
-                vec![
-                    morph("十分", 0, &["名詞", "形容動詞語幹"], "ジュウブン"),
-                    morph("に", 2, &["助詞", "格助詞"], "ニ"),
-                ],
-                0,
-                "ジップン",
-                "ジュウブン",
-                noun,
-                true,
-            ),
-            (
-                vec![
-                    morph("の", 0, &["助詞", "連体化"], "ノ"),
-                    morph("時", 1, &noun, "トキ"),
-                ],
-                1,
-                "ジ",
-                "トキ",
-                noun,
-                true,
-            ),
-        ];
-        let metadata = metadata(json!({}));
-        for (morphs, index, model_pronunciation, expected, candidate_pos, preserved) in cases {
-            let base = &morphs[index];
-            let (_, path) = candidate(
-                0,
-                morph(&base.surface, base.char_span.0, &candidate_pos, expected),
-                0,
-                0,
-                0,
-            );
-            let mut target = ResolvedTarget {
-                target: ReadingTarget {
-                    char_span: base.char_span,
-                    surface: base.surface.clone(),
-                    pronunciations: vec![model_pronunciation.into(), expected.into()],
-                },
-                morph_range: (index, index + 1),
-                span_paths: vec![&path],
-                selected_pronunciation: None,
-                score_margin: None,
-                was_preserved: false,
-            };
-            resolve_selected_pronunciations(
-                &metadata,
-                std::slice::from_mut(&mut target),
-                vec![ReadingPrediction {
-                    segment_index: 0,
-                    candidate_index: 0,
-                    pronunciation: model_pronunciation.into(),
-                    scores: vec![0.0, 2.5],
-                }],
-                &morphs,
-            );
-            assert_eq!(target.selected_pronunciation.as_deref(), Some(expected));
-            assert_eq!(target.was_preserved, preserved);
-            assert_eq!(target.score_margin, Some(2.5));
-        }
+    fn preserves_default_only_when_alternatives_have_high_connection_and_total_costs() {
+        let classes = HashMap::from([("オリ".to_owned(), 0), ("クダリ".to_owned(), 1)]);
+        let (_, default) = candidate(0, morph("下り", 0, &[], "オリ"), 3976, -7302, 0);
+        let (_, alternative) = candidate(1, morph("下り", 0, &[], "クダリ"), 3872, -3283, 0);
+        let (_, word_cost_only) = candidate(2, morph("下り", 0, &[], "クダリ"), 8976, -7302, 0);
+        assert!(prefer_default_by_cost(
+            &[&default, &alternative],
+            &classes,
+            "オリ"
+        ));
+        assert!(!prefer_default_by_cost(
+            &[&default, &alternative, &word_cost_only],
+            &classes,
+            "オリ"
+        ));
     }
 
     fn analysis_fixture() -> ReadingAnalysis {
