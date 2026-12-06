@@ -9,6 +9,7 @@
 ## ワークスペースの構成
 
 - `crates/tsqyomi`: 文脈に応じて読みを推定するコアライブラリ。
+  - 現在、tsqyomiの機械学習モデルを動かすだけの部分を移植しています。周囲の品詞からのルールベースの処理はcrates/tsqyomi内には含まれていません。
 - `crates/jpreprocess-tsqyomi`: tsqyomi のモデルを使う [jpreprocess](https://github.com/jpreprocess/jpreprocess) 用のトークナイザー。
 
 ## 謝辞
