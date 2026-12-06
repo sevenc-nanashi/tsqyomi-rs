@@ -14,6 +14,7 @@ thiserror = "2.0"
 rustyline = { version = "19.0", default-features = false }
 
 [build-dependencies]
+dirs = "6"
 ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 rustls-rustcrypto = "=0.0.2-alpha"
 tempfile = "3"
