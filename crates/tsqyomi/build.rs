@@ -11,9 +11,9 @@ const ASSETS: [&str; 3] = ["model.onnx", "tokenizer.json", "metadata.json"];
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     for name in [
         "TSQYOMI_MODEL_DIR",
-        "HF_HUB_CACHE",
-        "HF_HOME",
+        "XDG_CACHE_HOME",
         "HOME",
+        "LOCALAPPDATA",
         "USERPROFILE",
     ] {
         println!("cargo:rerun-if-env-changed={name}");
@@ -36,22 +36,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn cache_root() -> Result<PathBuf, &'static str> {
-    env::var_os("HF_HUB_CACHE")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HF_HOME").map(|home| PathBuf::from(home).join("hub")))
-        .or_else(|| {
-            env::var_os("HOME")
-                .or_else(|| env::var_os("USERPROFILE"))
-                .map(|home| PathBuf::from(home).join(".cache/huggingface/hub"))
-        })
-        .ok_or("no Hugging Face cache directory could be determined")
-}
-
 fn download() -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let directory = cache_root()?
-        .join(format!("models--{}", REPOSITORY.replace('/', "--")))
-        .join("snapshots")
+    let directory = dirs::cache_dir()
+        .ok_or("no cache directory could be determined; set TSQYOMI_MODEL_DIR to a local model directory")?
+        .join("tsqyomi-rs")
         .join(REVISION)
         .join("v6");
     let agent: ureq::Agent = ureq::Agent::config_builder()
